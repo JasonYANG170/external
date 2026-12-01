@@ -141,6 +141,7 @@ enum Setting {
     Username,
     Keys,
     Dotfiles,
+    RootSsh,
 }
 
 enum Apply {
@@ -737,6 +738,7 @@ impl App {
                 v.push(Setting::Dotfiles);
             }
         }
+        v.push(Setting::RootSsh);
         v
     }
 
@@ -1057,6 +1059,7 @@ impl App {
                 }
                 Setting::Keys => self.w.form.import_keys = !self.w.form.import_keys,
                 Setting::Dotfiles => self.w.form.import_dotfiles = !self.w.form.import_dotfiles,
+                Setting::RootSsh => self.w.form.root_ssh_key_only = !self.w.form.root_ssh_key_only,
             },
             _ => {}
         }
@@ -1744,6 +1747,7 @@ impl App {
             Setting::Username => n_("local username"),
             Setting::Keys => n_("SSH keys"),
             Setting::Dotfiles => n_("dotfiles"),
+            Setting::RootSsh => n_("disable root SSH password"),
         })
     }
 
@@ -1759,6 +1763,7 @@ impl App {
             Setting::Username => f.username.clone(),
             Setting::Keys => yes(f.import_keys),
             Setting::Dotfiles => yes(f.import_dotfiles),
+            Setting::RootSsh => yes(f.root_ssh_key_only),
         }
     }
 
