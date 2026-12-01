@@ -65,6 +65,9 @@ component PillButton inherits Rectangle {
         }
     }
     out property <bool> has-keyboard-focus: focus.has-focus;
+    public function grab() {
+        focus.focus();
+    }
     horizontal-stretch: root.wide ? 1 : 0;
     vertical-stretch: 0;
     height: (root.small ? 38 : 48) * root.px;
@@ -743,6 +746,52 @@ component NetStatus inherits Rectangle {
 }
 
 // The result of the git account lookup.
+// A quiet text button.
+component LinkButton inherits Rectangle {
+    callback reveal(length, length);
+    out property <bool> has-keyboard-focus: fs.has-focus;
+    changed has-keyboard-focus => {
+        if self.has-keyboard-focus {
+            root.reveal(self.absolute-position.y, self.height);
+        }
+    }
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <length> px: 1px;
+    callback clicked;
+    height: 44 * root.px;
+    min-width: label.preferred-width + 24 * root.px;
+    horizontal-stretch: 0;
+    border-radius: 8 * root.px;
+    background: fs.has-focus ? Theme.field : transparent;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    label := Text {
+        text: root.text;
+        color: !root.enabled ? Theme.faint : ta.has-hover ? Theme.text : Theme.dim;
+        font-size: 16 * root.px;
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
+    }
+}
+
 component GitCard inherits Rectangle {
     // The profile picture, round, made by Rust. Without one: a mark.
     in property <image> avatar;
@@ -753,82 +802,226 @@ component GitCard inherits Rectangle {
     in property <bool> warn;
     in property <bool> checking;
     in property <length> px: 1px;
+    // GitHub sign-in in the same card. state: 0 offer, 1 getting a code, 2 the code to
+    // enter, 3 signed in, 4 failed. The code shows as text and as a QR code of the page.
+    in property <bool> signin;
+    in property <int> state;
+    in property <string> code;
+    in property <string> uri;
+    in property <image> qr;
+    in property <string> message;
+    callback sign-in;
+    callback cancel;
+    callback reveal(length, length);
+    // The account filled the fields: Sign in gets the focus. -1: no request.
+    in property <int> focus-token: -1;
+    property <int> focused-token: -1;
+    // A change moves the focus to Sign in. Not in init: the layout is not ready then.
+    property <int> focus-tick;
+    Timer {
+        interval: 50ms;
+        running: root.signin && root.focus-token >= 0 && root.focus-token != root.focused-token && root.state == 0;
+        triggered => {
+            root.focused-token = root.focus-token;
+            root.focus-tick += 1;
+        }
+    }
     border-radius: 10 * root.px;
     background: Theme.surface;
     border-width: 1px;
-    border-color: Theme.border;
-    HorizontalLayout {
+    border-color: root.signin && root.state == 2 ? Theme.accent-line : Theme.border;
+    VerticalLayout {
         padding: 12 * root.px;
         padding-left: 14 * root.px;
         spacing: 12 * root.px;
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 0;
-            if root.has-avatar && root.found: Rectangle {
-                width: 44 * root.px;
-                height: 44 * root.px;
-                Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.avatar;
-                    image-fit: contain;
-                }
+        HorizontalLayout {
+            spacing: 12 * root.px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                if root.has-avatar && root.found: Rectangle {
+                    width: 44 * root.px;
+                    height: 44 * root.px;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.avatar;
+                        image-fit: contain;
+                    }
 
-                // A small check on the picture.
-                Rectangle {
-                    x: parent.width - 16 * root.px;
-                    y: parent.height - 16 * root.px;
-                    width: 18 * root.px;
-                    height: 18 * root.px;
-                    border-radius: 9 * root.px;
-                    background: Theme.success;
-                    border-width: 2 * root.px;
-                    border-color: Theme.surface;
-                    Icon {
+                    // A small check on the picture.
+                    Rectangle {
+                        x: parent.width - 16 * root.px;
+                        y: parent.height - 16 * root.px;
+                        width: 18 * root.px;
+                        height: 18 * root.px;
+                        border-radius: 9 * root.px;
+                        background: Theme.success;
+                        border-width: 2 * root.px;
+                        border-color: Theme.surface;
+                        Icon {
+                            source: @image-url("icons/check.svg");
+                            colorize: white;
+                            size: 11 * root.px;
+                        }
+                    }
+                }
+                if !(root.has-avatar && root.found): Rectangle {
+                    width: 28 * root.px;
+                    height: 28 * root.px;
+                    border-radius: 14 * root.px;
+                    background: root.found ? Theme.success : root.warn ? Theme.warning : Theme.field;
+                    if root.found: Icon {
                         source: @image-url("icons/check.svg");
                         colorize: white;
-                        size: 11 * root.px;
+                        size: 16 * root.px;
+                    }
+                    if root.warn: Icon {
+                        source: @image-url("icons/alert.svg");
+                        colorize: Theme.bg;
+                        size: 16 * root.px;
                     }
                 }
             }
-            if !(root.has-avatar && root.found): Rectangle {
-                width: 28 * root.px;
-                height: 28 * root.px;
-                border-radius: 14 * root.px;
-                background: root.found ? Theme.success : root.warn ? Theme.warning : Theme.field;
-                if root.found: Icon {
-                    source: @image-url("icons/check.svg");
-                    colorize: white;
-                    size: 16 * root.px;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 4 * root.px;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: 15 * root.px;
+                    font-weight: 600;
+                    overflow: elide;
                 }
-                if root.warn: Icon {
-                    source: @image-url("icons/alert.svg");
-                    colorize: Theme.bg;
-                    size: 16 * root.px;
+
+                if root.detail != "": Text {
+                    text: root.detail;
+                    color: Theme.dim;
+                    font-size: 14 * root.px;
+                    overflow: elide;
+                }
+                // The sign-in line: what it does, or how it ended.
+                if root.signin && (root.state == 0 || root.state == 1): Text {
+                    text: @tr("Sign in to push and sign commits from this device.");
+                    color: Theme.dim;
+                    font-size: 14 * root.px;
+                    overflow: elide;
+                }
+                if root.signin && (root.state == 3 || root.state == 4): Text {
+                    text: root.message;
+                    color: root.state == 3 ? Theme.success : Theme.warning;
+                    font-size: 14 * root.px;
+                    wrap: word-wrap;
+                }
+                if root.checking || (root.signin && root.state == 1): Bar {
+                    px: root.px;
+                    indeterminate: true;
+                }
+            }
+
+            if root.signin: VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                if root.state == 0 || root.state == 4: PillButton {
+                    property <int> tick: root.focus-tick;
+                    changed tick => {
+                        self.grab();
+                    }
+                    px: root.px;
+                    small: true;
+                    text: root.state == 0 ? @tr("Sign in") : @tr("Try again");
+                    reveal(y, h) => {
+                        root.reveal(y, h);
+                    }
+                    clicked => {
+                        root.sign-in();
+                    }
+                }
+                if root.state == 1 || root.state == 2: LinkButton {
+                    px: root.px;
+                    text: @tr("Cancel");
+                    reveal(y, h) => {
+                        root.reveal(y, h);
+                    }
+                    clicked => {
+                        root.cancel();
+                    }
+                }
+                if root.state == 3: LinkButton {
+                    px: root.px;
+                    text: @tr("Sign out");
+                    reveal(y, h) => {
+                        root.reveal(y, h);
+                    }
+                    clicked => {
+                        root.cancel();
+                    }
                 }
             }
         }
 
-        VerticalLayout {
-            alignment: center;
-            spacing: 4 * root.px;
-            Text {
-                text: root.title;
-                color: Theme.text;
-                font-size: 15 * root.px;
-                font-weight: 600;
-                overflow: elide;
+        // The code to enter: a QR code of the page for a phone, the page and the code as text.
+        if root.signin && root.state == 2: HorizontalLayout {
+            spacing: 14 * root.px;
+            Rectangle {
+                width: 96 * root.px;
+                height: 96 * root.px;
+                border-radius: 6 * root.px;
+                background: white;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.qr;
+                    image-fit: contain;
+                    image-rendering: pixelated;
+                }
             }
 
-            if root.detail != "": Text {
-                text: root.detail;
-                color: Theme.dim;
-                font-size: 14 * root.px;
-                overflow: elide;
-            }
-            if root.checking: Bar {
-                px: root.px;
-                indeterminate: true;
+            // Three rows: where to go, the code, the wait.
+            VerticalLayout {
+                alignment: center;
+                spacing: 6 * root.px;
+                HorizontalLayout {
+                    spacing: 6 * root.px;
+                    alignment: start;
+                    Text {
+                        text: @tr("Scan the QR code, or open");
+                        color: Theme.dim;
+                        font-size: 14 * root.px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.uri;
+                        color: Theme.text;
+                        font-size: 15 * root.px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10 * root.px;
+                    alignment: start;
+                    Text {
+                        text: @tr("Code:");
+                        color: Theme.dim;
+                        font-size: 14 * root.px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.code;
+                        color: Theme.text;
+                        font-size: 28 * root.px;
+                        font-weight: 700;
+                        letter-spacing: 2 * root.px;
+                        vertical-alignment: center;
+                    }
+                }
+                Bar {
+                    px: root.px;
+                    indeterminate: true;
+                }
             }
         }
     }
@@ -1044,52 +1237,6 @@ component Disclosure inherits Rectangle {
     }
 }
 
-// A quiet text button.
-component LinkButton inherits Rectangle {
-    callback reveal(length, length);
-    out property <bool> has-keyboard-focus: fs.has-focus;
-    changed has-keyboard-focus => {
-        if self.has-keyboard-focus {
-            root.reveal(self.absolute-position.y, self.height);
-        }
-    }
-    in property <string> text;
-    in property <bool> enabled: true;
-    in property <length> px: 1px;
-    callback clicked;
-    height: 44 * root.px;
-    min-width: label.preferred-width + 24 * root.px;
-    horizontal-stretch: 0;
-    border-radius: 8 * root.px;
-    background: fs.has-focus ? Theme.field : transparent;
-    border-width: fs.has-focus ? 2px : 0px;
-    border-color: Theme.accent;
-    label := Text {
-        text: root.text;
-        color: !root.enabled ? Theme.faint : ta.has-hover ? Theme.text : Theme.dim;
-        font-size: 16 * root.px;
-    }
-
-    fs := FocusScope {
-        enabled: root.enabled;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == " " {
-                root.clicked();
-                return accept;
-            }
-            return reject;
-        }
-    }
-
-    ta := TouchArea {
-        enabled: root.enabled;
-        clicked => {
-            fs.focus();
-            root.clicked();
-        }
-    }
-}
-
 export component AppWindow inherits Window {
     title: @tr("Armbian setup");
     preferred-width: 1280px;
@@ -1159,6 +1306,13 @@ export component AppWindow inherits Window {
     in property <string> git-dotfiles-url;
     in-out property <bool> import-keys: true;
     in-out property <bool> import-dotfiles: true;
+    // GitHub sign-in: see GitCard.
+    in property <bool> gh-offered;
+    in property <int> gh-state;
+    in property <string> gh-code;
+    in property <string> gh-uri;
+    in property <image> gh-qr;
+    in property <string> gh-message;
     // Disable root password login over SSH. On by default.
     in-out property <bool> root-ssh-key-only: true;
     // Rust adds 1 after it fills the fields from a git account: the password gets the focus.
@@ -1173,6 +1327,8 @@ export component AppWindow inherits Window {
     in property <bool> busy;
     in property <bool> failed;
     in property <bool> finished;
+    // The setup is complete, but the GitHub setup was skipped: the log says why.
+    in property <bool> warned;
 
     callback wifi-rescan();
     callback wifi-connect();
@@ -1187,6 +1343,8 @@ export component AppWindow inherits Window {
     callback realname-edited(string);
     callback username-edited(string);
     callback git-changed();
+    callback gh-signin();
+    callback gh-cancel();
     callback change-region();
     callback change-keyboard();
     callback region-done();
@@ -1223,9 +1381,9 @@ export component AppWindow inherits Window {
     // Password labels go left of the box when the column is wide enough.
     property <length> inline-w: self.col-w >= 520 * self.px ? 170 * self.px : 0px;
     property <length> logo-size: (self.dense ? 30 : 40) * self.px;
-    property <bool> with-log: self.page == 4 && (self.failed || self.dry-run);
-    property <string> apply-title: self.failed ? @tr("Setup failed") : self.dry-run ? @tr("Dry run complete") : @tr("Applying settings…");
-    property <string> apply-status: self.failed ? @tr("The text setup asks the same questions on this screen.") : self.dry-run ? @tr("Press Enter to close.") : "";
+    property <bool> with-log: self.page == 4 && (self.failed || self.dry-run || self.warned);
+    property <string> apply-title: self.failed ? @tr("Setup failed") : self.warned ? @tr("Setup complete") : self.dry-run ? @tr("Dry run complete") : @tr("Applying settings…");
+    property <string> apply-status: self.failed ? @tr("The text setup asks the same questions on this screen.") : self.warned ? @tr("The GitHub setup was skipped. Press Enter to close.") : self.dry-run ? @tr("Press Enter to close.") : "";
     // Which region list shows: 0 time zone, 1 language, 2 keyboard. Set before change-region().
     in-out property <int> region-tab: 0;
     property <bool> customize-open;
@@ -1660,9 +1818,22 @@ export component AppWindow inherits Window {
                         }
                     }
                     // A git account filled the fields: the password is next, when the user is still in the account field.
+                    // With the GitHub sign-in on offer, Sign in is next.
                     property <int> filled: root.git-filled;
+                    property <int> signin-focus: -1;
                     changed filled => {
                         if account-field.focused {
+                            if root.gh-offered && root.gh-state == 0 {
+                                self.signin-focus = self.filled;
+                            } else {
+                                password-field.focus();
+                            }
+                        }
+                    }
+                    // Signed in: the password is next.
+                    property <int> gh-st: root.gh-state;
+                    changed gh-st => {
+                        if self.gh-st == 3 {
                             password-field.focus();
                         }
                     }
@@ -1680,7 +1851,8 @@ export component AppWindow inherits Window {
                             px: root.px;
                             small: root.dense;
                             title: @tr("Quick setup");
-                            subtitle: root.dense ? "" : @tr("Create your account and finish the setup.");
+                            // A found account explains itself: the page stays short.
+                            subtitle: root.dense || root.git-found ? "" : @tr("Create your account and finish the setup.");
                         }
 
                         HorizontalLayout {
@@ -1697,7 +1869,7 @@ export component AppWindow inherits Window {
                         dense: root.dense;
                         label: @tr("Username");
                         placeholder: root.ip-address != "" ? @tr("username or @github-user") : @tr("username");
-                        help: root.typing || root.customize-open ? "" : "Use username for a local account or @username to import your GitHub profile.";
+                        help: root.typing || root.customize-open || root.git-found ? "" : "Use username for a local account or @username to import your GitHub profile.";
                         error-text: root.account-error;
                         text <=> root.account;
                         watch: root.content-height;
@@ -1721,41 +1893,68 @@ export component AppWindow inherits Window {
                         found: root.git-found;
                         warn: root.git-warn;
                         checking: root.git-checking;
-                    }
-
-                    password-field := Field {
-                        px: root.px;
-                        dense: root.dense;
-                        label: @tr("Password");
-                        label-width: root.inline-w;
-                        text <=> root.password;
-                        password: true;
-                        watch: root.content-height;
+                        signin: root.git-found && root.gh-offered && !root.typing;
+                        state: root.gh-state;
+                        code: root.gh-code;
+                        uri: root.gh-uri;
+                        qr: root.gh-qr;
+                        message: root.gh-message;
+                        focus-token: parent.signin-focus;
                         reveal(y, h) => {
                             root.reveal(y, h);
                         }
-                        accepted => {
-                            root.apply();
+                        sign-in => {
+                            root.gh-signin();
+                        }
+                        cancel => {
+                            root.gh-cancel();
                         }
                     }
 
-                    Field {
-                        px: root.px;
-                        dense: root.dense;
-                        label: @tr("Confirm password");
-                        label-width: root.inline-w;
-                        text <=> root.password2;
-                        password: true;
-                        // The two passwords are not the same.
-                        invalid: root.password2 != "" && root.password2 != root.password;
-                        error-text: self.invalid ? @tr("The passwords are not the same.") : "";
-                        help: root.typing || root.customize-open ? "" : @tr("This password is also the root password.");
-                        watch: root.content-height;
-                        reveal(y, h) => {
-                            root.reveal(y, h);
+                    // Password and confirmation side by side: the page stays short.
+                    // Each column keeps its field at the top: help and error lines differ.
+                    HorizontalLayout {
+                        spacing: 16 * root.px;
+                        VerticalLayout {
+                            alignment: start;
+                            width: (root.col-w - 16 * root.px) / 2;
+                            password-field := Field {
+                                px: root.px;
+                                dense: root.dense;
+                                label: @tr("Password");
+                                text <=> root.password;
+                                password: true;
+                                help: root.typing || root.customize-open ? "" : @tr("This password is also the root password.");
+                                watch: root.content-height;
+                                reveal(y, h) => {
+                                    root.reveal(y, h);
+                                }
+                                accepted => {
+                                    root.apply();
+                                }
+                            }
                         }
-                        accepted => {
-                            root.apply();
+
+                        VerticalLayout {
+                            alignment: start;
+                            width: (root.col-w - 16 * root.px) / 2;
+                            Field {
+                                px: root.px;
+                                dense: root.dense;
+                                label: @tr("Confirm password");
+                                text <=> root.password2;
+                                password: true;
+                                // The two passwords are not the same.
+                                invalid: root.password2 != "" && root.password2 != root.password;
+                                error-text: self.invalid ? @tr("The passwords are not the same.") : "";
+                                watch: root.content-height;
+                                reveal(y, h) => {
+                                    root.reveal(y, h);
+                                }
+                                accepted => {
+                                    root.apply();
+                                }
+                            }
                         }
                     }
 
@@ -2208,6 +2407,19 @@ export component AppWindow inherits Window {
                                     wrap: word-wrap;
                                     vertical-alignment: bottom;
                                 }
+                            }
+                        }
+
+                        if root.warned: PillButton {
+                            reveal(y, h) => {
+                                root.reveal(y, h);
+                            }
+                            px: root.px;
+                            primary: true;
+                            wide: true;
+                            text: @tr("Close");
+                            clicked => {
+                                root.finish();
                             }
                         }
 
