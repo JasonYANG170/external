@@ -107,8 +107,9 @@ pub fn source_label() -> String {
         Command::new(cmd).args(args).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
     };
     let part = out("findmnt", &["-no", "SOURCE", "--nofsroot", "/"]);
-    let disk = out("lsblk", &["-ndo", "PKNAME", &part]);
-    let disk = disk.lines().next().unwrap_or("").to_string();
+    // The first disk up the tree: also through LUKS and LVM, as armbian-install does.
+    let tree = out("lsblk", &["-nrso", "NAME,TYPE", &part]);
+    let disk = disk_of(&tree);
     if disk.is_empty() {
         return String::new();
     }
@@ -120,12 +121,19 @@ pub fn source_label() -> String {
     }
 }
 
-/// Copy to `dev`. `progress`: 0 to 1. Err: the end of the output of armbian-install.
-pub fn run(dev: &str, mut progress: impl FnMut(f32)) -> Result<(), String> {
+/// The disk in `lsblk -nrso NAME,TYPE` output: the device and its parents.
+fn disk_of(tree: &str) -> String {
+    tree.lines().find_map(|l| l.strip_suffix(" disk")).unwrap_or("").to_string()
+}
+
+/// Copy to `dev`. `progress`: 0 to 1. Ok: the seconds of the copy. Err: the end of the
+/// output of armbian-install.
+pub fn run(dev: &str, mut progress: impl FnMut(f32)) -> Result<u64, String> {
     COPYING.store(true, Ordering::SeqCst);
+    let start = std::time::Instant::now();
     let r = copy(dev, &mut progress);
     COPYING.store(false, Ordering::SeqCst);
-    r
+    r.map(|()| start.elapsed().as_secs())
 }
 
 fn copy(dev: &str, progress: &mut impl FnMut(f32)) -> Result<(), String> {
@@ -181,11 +189,11 @@ const NVIDIA_MARK: &str = "/var/lib/armbian/nvidia-remove";
 const START_LATER: &str = "/run/armbian-firstrun-gui.start-later";
 
 /// After a copy only. This media skips the NVIDIA removal: the copy does it.
-/// No desktop starts: the system powers off.
-pub fn poweroff() {
+/// No desktop starts: the system powers off. False: systemctl failed.
+pub fn poweroff() -> bool {
     let _ = std::fs::remove_file(NVIDIA_MARK);
     let _ = std::fs::remove_file(START_LATER);
-    let _ = Command::new("systemctl").arg("poweroff").status();
+    Command::new("systemctl").arg("poweroff").stdin(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 #[cfg(test)]
@@ -212,6 +220,13 @@ sdb\tsata\t1000000000\t512\tsata\ttrue\tSmall\n";
         assert!(parse_targets(DETECT, 0).is_empty());
         assert!(parse_targets("", 1).is_empty());
         assert!(parse_targets("short\tline", 1).is_empty());
+    }
+
+    #[test]
+    fn disk_through_luks() {
+        assert_eq!(disk_of("armbian-root crypt\nvda3 part\nvda disk\n"), "vda");
+        assert_eq!(disk_of("nvme0n1p2 part\nnvme0n1 disk\n"), "nvme0n1");
+        assert_eq!(disk_of(""), "");
     }
 
     #[test]

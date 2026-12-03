@@ -148,7 +148,7 @@ enum Inst {
 
 enum CloneMsg {
     Progress(f32),
-    End(Result<(), String>),
+    End(Result<u64, String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -330,6 +330,8 @@ struct App {
     inst_typed: String,
     inst_error: String,
     inst_rx: Option<Receiver<CloneMsg>>,
+    // The seconds of the copy, for the last page.
+    inst_secs: u64,
     exit: Option<i32>,
 }
 
@@ -405,6 +407,7 @@ pub fn run(preset: &BTreeMap<String, String>, preset_path: &str, firstlogin: &st
         inst_typed: String::new(),
         inst_error: String::new(),
         inst_rx: None,
+        inst_secs: 0,
         exit: None,
     };
     // Kernel messages on the console would scroll the screen: only emergencies show.
@@ -988,8 +991,9 @@ impl App {
             }
         }
         match end {
-            Some(Ok(())) => {
+            Some(Ok(secs)) => {
                 self.progress = 1.0;
+                self.inst_secs = secs;
                 self.inst = Inst::Copied;
             }
             Some(Err(e)) => {
@@ -1030,7 +1034,8 @@ impl App {
                     self.error.clear();
                     self.inst_error.clear();
                     self.inst = Inst::Copying;
-                    self.progress = 0.0;
+                    // No percentage yet: "preparing the copy" until the first one.
+                    self.progress = -1.0;
                     let (tx, rx) = channel();
                     self.inst_rx = Some(rx);
                     std::thread::spawn(move || {
@@ -1051,7 +1056,7 @@ impl App {
             Inst::Copying => {}
             Inst::Copied => {
                 if k.code == KeyCode::Enter {
-                    clone::poweroff();
+                    let _ = clone::poweroff();
                 }
             }
         }
@@ -2011,9 +2016,9 @@ impl App {
                 let dev = self.inst_dev();
                 match self.inst {
                     Inst::Choose => {
-                        b.push(Some(vec![Span::styled(tr("ready"), self.st(p.dim))]));
+                        b.push(Some(vec![Span::styled(tr("install to an internal drive?"), self.st(p.dim))]));
                         b.push(None);
-                        b.extend(self.para(&tr("Copy this system to an internal drive, or keep running from this media."), p.text, max).into_iter().map(Some));
+                        b.extend(self.para(&tr("Choose where this system runs."), p.text, max).into_iter().map(Some));
                         b.push(None);
                         // One width for all rows: the block centers as one column.
                         let whats: Vec<String> = (0..self.inst_rows.len()).map(|i| if i == 0 { tr("keep running from this media") } else { tr("copy to") }).collect();
@@ -2052,17 +2057,34 @@ impl App {
                         }
                     }
                     Inst::Copying | Inst::Copied => {
-                        let title = if self.inst == Inst::Copying { fill(&tr("copying to {}…"), &[&dev]).replace('…', more) } else { tr("copy complete") };
+                        let title = if self.inst == Inst::Copied {
+                            tr("copy complete")
+                        } else if self.progress < 0.0 {
+                            tr("preparing the copy…").replace('…', more)
+                        } else {
+                            fill(&tr("copying to {}…"), &[&dev]).replace('…', more)
+                        };
                         b.push(Some(vec![Span::styled(title, self.st(p.dim))]));
                         b.push(None);
-                        let bw = (max / 2).clamp(10, 48);
-                        let done = ((self.progress.clamp(0.0, 1.0)) * bw as f32) as usize;
-                        b.push(Some(vec![
-                            Span::styled(self.g.line.repeat(done), self.st(p.accent)),
-                            Span::styled(self.g.line.repeat(bw - done), Style::default().fg(p.dim).add_modifier(Modifier::DIM)),
-                        ]));
+                        // The bar shows when the copy starts. An empty line keeps its place before.
+                        if self.progress < 0.0 {
+                            b.push(Some(vec![]));
+                        } else {
+                            let bw = (max / 2).clamp(10, 48);
+                            let done = ((self.progress.clamp(0.0, 1.0)) * bw as f32) as usize;
+                            b.push(Some(vec![
+                                Span::styled(self.g.line.repeat(done), self.st(p.accent)),
+                                Span::styled(self.g.line.repeat(bw - done), Style::default().fg(p.dim).add_modifier(Modifier::DIM)),
+                            ]));
+                        }
                         b.push(None);
-                        let note = if self.inst == Inst::Copying { tr("Do not power off.") } else { tr("Power off, remove the install media, then start the computer again.") };
+                        let note = if self.inst == Inst::Copying && self.progress < 0.0 {
+                            tr("Checking the drives and saving open files. Do not power off.")
+                        } else if self.inst == Inst::Copying {
+                            tr("Do not power off.")
+                        } else {
+                            fill(&tr("The copy took {} s. Power off, remove the install media, then start the computer again."), &[&self.inst_secs.to_string()])
+                        };
                         b.extend(self.para(&note, p.dim, max).into_iter().map(Some));
                     }
                 }

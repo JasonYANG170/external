@@ -319,8 +319,12 @@ fn show_install(ui: &AppWindow) {
     let mut rows = vec![SharedString::from(clone::source_label())];
     rows.extend(clone::targets().iter().map(|t| SharedString::from(t.label.as_str())));
     ui.set_install_rows(ModelRc::new(VecModel::from(rows)));
+    let mut devs = vec![SharedString::new()];
+    devs.extend(clone::targets().iter().map(|t| SharedString::from(t.dev.as_str())));
+    ui.set_install_devs(ModelRc::new(VecModel::from(devs)));
     ui.set_install_choice(0);
     ui.set_install_state(0);
+    ui.set_install_off(false);
     ui.set_install_sure(false);
     ui.set_install_error("".into());
     ui.set_progress(0.0);
@@ -348,7 +352,8 @@ fn install_go(ui: &AppWindow) {
         1 if ui.get_install_sure() => {
             let dev = ui.get_install_dev().to_string();
             ui.set_install_state(2);
-            ui.set_progress(0.0);
+            // No percentage yet: "Preparing the copy" until the first one.
+            ui.set_progress(-1.0);
             let weak = ui.as_weak();
             std::thread::spawn(move || {
                 let w = weak.clone();
@@ -360,8 +365,9 @@ fn install_go(ui: &AppWindow) {
                     std::process::exit(0);
                 }
                 let _ = weak.upgrade_in_event_loop(move |ui| match r {
-                    Ok(()) => {
+                    Ok(secs) => {
                         ui.set_progress(1.0);
+                        ui.set_install_seconds(secs.try_into().unwrap_or(i32::MAX));
                         ui.set_install_state(3);
                     }
                     Err(e) => {
@@ -371,7 +377,16 @@ fn install_go(ui: &AppWindow) {
                 });
             });
         }
-        3 => clone::poweroff(),
+        3 if !ui.get_install_off() => {
+            // The page shows "Powering off" at once. A failure enables the button again.
+            ui.set_install_off(true);
+            let weak = ui.as_weak();
+            std::thread::spawn(move || {
+                if !clone::poweroff() {
+                    let _ = weak.upgrade_in_event_loop(|ui| ui.set_install_off(false));
+                }
+            });
+        }
         _ => {}
     }
 }
