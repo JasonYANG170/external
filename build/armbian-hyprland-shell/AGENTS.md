@@ -72,6 +72,7 @@ Change these. Nothing more.
 | Links | Omarchy manual, release notes, Discord, `ping.omacom.io` | `docs.armbian.com`, `docs.armbian.com/releases/`, Armbian Discord, `network-test.debian.org`. Learn > Arch is removed. |
 | Fonts | Arch Nerd Font packages | `fonts-jetbrains-mono-nerd` package. Upstream `50-omarchy.conf` is active system-wide, as in upstream. |
 | Num Lock at start | on (`numlock_by_default = true`) | off: compact keyboards without a keypad (Raspberry Pi 400) map letter keys to a keypad. Maintainer decision. |
+| Startup and shutdown covers | the shell shows the upstream logo at login and shutdown | not shown: Plymouth shows the Armbian logo at boot and shutdown. Transform `41-no-upstream-splash`. Maintainer decision. |
 
 Keep these unchanged, so that upstream updates apply cleanly:
 
@@ -102,6 +103,9 @@ Areas that need adaptation:
 
 When there is no Debian equivalent yet, ask the maintainer. Do not remove
 the feature on your own.
+
+Exception: the startup and shutdown covers are removed (maintainer decision,
+Rule 2). Plymouth shows the Armbian logo instead.
 
 ### Debian differences to check
 
