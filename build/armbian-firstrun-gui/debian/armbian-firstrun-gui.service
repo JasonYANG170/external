@@ -9,6 +9,8 @@ Before=getty@tty1.service
 
 [Service]
 Type=simple
+# The text wizard returns 3 when another console owns setup and 4 on handoff.
+SuccessExitStatus=3 4
 # With a screen: the graphical wizard on desktop images (or a touchscreen without a
 # keyboard), the text wizard on tty1 on CLI images. Presets, no screen, or
 # /root/provisioning.sh: no wizard here; tty1 starts with its login and the setup.
